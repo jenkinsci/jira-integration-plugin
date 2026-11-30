@@ -51,7 +51,9 @@ public class JiraSitesMonitor
             return switch (site.getLastStatus())
             {
                 case -1 -> Messages.site_check_failed();
+                case 401 -> Messages.site_credentials_refused();
                 case 402 -> Messages.site_license_issue();
+                case 404, 410 -> Messages.site_not_recognised();
                 default -> Messages.site_status_unknown();
             };
         }
