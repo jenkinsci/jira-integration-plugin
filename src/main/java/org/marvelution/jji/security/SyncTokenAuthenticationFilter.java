@@ -11,7 +11,6 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.marvelution.jji.configuration.JiraSite;
 import org.marvelution.jji.configuration.JiraSitesConfiguration;
-import org.marvelution.jji.management.JiraSiteManagement;
 import org.marvelution.jji.synctoken.SyncTokenAuthenticator;
 import org.marvelution.jji.synctoken.SyncTokenRequest;
 import org.marvelution.jji.synctoken.exceptions.SyncTokenRequiredException;
@@ -34,7 +33,6 @@ public class SyncTokenAuthenticationFilter
 {
 
     private static final Logger LOGGER = Logger.getLogger(SyncTokenAuthenticationFilter.class.getName());
-    private static final String REGISTER_PATH = "/" + JiraSiteManagement.URL_NAME + "/register/";
     private final JiraSitesConfiguration sitesConfiguration;
     private final SyncTokenAuthenticator tokenAuthenticator;
 
@@ -83,6 +81,13 @@ public class SyncTokenAuthenticationFilter
             FilterChain chain)
             throws ServletException, IOException
     {
+        if (!SyncTokenPaths.allowsSyncTokenAuthentication(request))
+        {
+            // Anywhere else a sync token must not grant SYSTEM, so the request is authenticated as any other would be.
+            LOGGER.log(Level.FINE, "Not a sync-token endpoint, forwarding request through the chain: {0}", request.getRequestURI());
+            chain.doFilter(request, response);
+            return;
+        }
         try
         {
             JWTClaimsSet claimsSet = tokenAuthenticator.authenticate(new SyncTokenRequest(HttpServletRequestWrapper.fromJakartaHttpServletRequest(request)));
@@ -96,30 +101,9 @@ public class SyncTokenAuthenticationFilter
         }
         catch (UnknownSyncTokenIssuerException e)
         {
-            String pathInfo = request.getPathInfo();
-
-            int lastSlashIndex = pathInfo.lastIndexOf('/');
-            int lastDotIndex = pathInfo.lastIndexOf('.');
-
-            pathInfo = pathInfo.endsWith("/") || lastDotIndex > lastSlashIndex ? pathInfo : (pathInfo + '/');
-
-            if (REGISTER_PATH.equals(pathInfo))
-            {
-                LOGGER.log(Level.FINE,
-                        "Allowing request to {0} for unverified site {1}",
-                        new Object[]{pathInfo,
-                                e.getUnverifiedClaims().getIssuer()});
-                SyncTokenSecurityContext tokenSecurityContext = new SyncTokenSecurityContext(e.getUnverifiedClaims(), null);
-                tokenSecurityContext.setAuthentication(SecurityContextHolder.getContext()
-                        .getAuthentication());
-                doFilter(tokenSecurityContext, request, response, chain);
-            }
-            else
-            {
-                LOGGER.log(Level.FINE,
-                        "Unknown sync token issuer, forwarding request through the chain for others to handle authentication.");
-                chain.doFilter(request, response);
-            }
+            LOGGER.log(Level.FINE,
+                    "Unknown sync token issuer, forwarding request through the chain for others to handle authentication.");
+            chain.doFilter(request, response);
         }
         catch (SyncTokenRequiredException e)
         {
